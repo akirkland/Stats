@@ -1,6 +1,6 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cpuItem: NSStatusItem?
     private var networkItem: NSStatusItem?
     private var cpuDetailItem: NSMenuItem?
@@ -10,6 +10,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cpuWindow = SampleWindow(capacity: 3)
     private var downloadWindow = SampleWindow(capacity: 3)
     private var uploadWindow = SampleWindow(capacity: 3)
+    private var cpuHistory = History()
+    private var downloadHistory = History()
+    private var uploadHistory = History()
+    private var cpuGraph: HistoryGraphView?
+    private var networkGraph: HistoryGraphView?
     private var displayedCPU: Double?
     private var displayedDownload: Double?
     private var displayedUpload: Double?
@@ -37,6 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         displayedCPU = cpuWindow.add(cpu.percent)
         displayedDownload = downloadWindow.add(network.downloadBytesPerSecond)
         displayedUpload = uploadWindow.add(network.uploadBytesPerSecond)
+        cpuHistory.add(cpu.percent)
+        downloadHistory.add(network.downloadBytesPerSecond)
+        uploadHistory.add(network.uploadBytesPerSecond)
         paint()
     }
 
@@ -57,6 +65,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             download: displayedDownload,
             upload: displayedUpload
         )
+        cpuGraph?.show([
+            GraphSeries(title: nil, values: cpuHistory.samples, color: .controlAccentColor, limit: 100),
+        ])
+        let networkPeak = max(
+            uploadHistory.samples.max() ?? 0,
+            downloadHistory.samples.max() ?? 0
+        )
+        networkGraph?.show([
+            GraphSeries(title: "Upload", values: uploadHistory.samples, color: .systemOrange, limit: networkPeak),
+            GraphSeries(title: "Download", values: downloadHistory.samples, color: .systemBlue, limit: networkPeak),
+        ])
     }
 
     @objc private func toggleCPU(_ sender: Any?) {
@@ -94,19 +113,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Network is created first so it sits to the right of the CPU item.
     private func applyVisibility() {
+        cpuGraph = nil
+        networkGraph = nil
         removeItem(&cpuItem, detail: &cpuDetailItem)
         removeItem(&networkItem, detail: &networkDetailItem)
 
         if showsNetwork {
             let network = makeStatusItem(
                 title: Self.networkTitle(download: nil, upload: nil),
-                detailTitle: "Download —, upload —"
+                detailTitle: "Download —, upload —",
+                graph: .network
             )
             networkItem = network.item
             networkDetailItem = network.detail
         }
         if showsCPU {
-            let cpu = makeStatusItem(title: Self.cpuTitle(nil), detailTitle: "CPU —")
+            let cpu = makeStatusItem(
+                title: Self.cpuTitle(nil),
+                detailTitle: "CPU —",
+                graph: .cpu
+            )
             cpuItem = cpu.item
             cpuDetailItem = cpu.detail
         }
@@ -121,7 +147,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         detail = nil
     }
 
-    private func makeStatusItem(title: String, detailTitle: String) -> (item: NSStatusItem, detail: NSMenuItem) {
+    func menuWillOpen(_ menu: NSMenu) {
+        let width = max(menu.size.width, Self.graphWidth)
+        for item in menu.items {
+            guard let graph = item.view as? HistoryGraphView else { continue }
+            graph.frame.size.width = width
+            graph.needsDisplay = true
+        }
+    }
+
+    private func makeStatusItem(
+        title: String,
+        detailTitle: String,
+        graph kind: MenuGraph
+    ) -> (item: NSStatusItem, detail: NSMenuItem) {
         let font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         let textWidth = (title as NSString).size(withAttributes: [.font: font]).width
         let item = NSStatusBar.system.statusItem(withLength: ceil(textWidth) + Self.statusItemPadding)
@@ -148,7 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quit.target = self
 
         let menu = NSMenu()
+        menu.delegate = self
+        menu.minimumWidth = Self.graphWidth
         menu.addItem(detail)
+        menu.addItem(graphItem(kind))
         menu.addItem(.separator())
         menu.addItem(showCPU)
         menu.addItem(showNetwork)
@@ -156,6 +198,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quit)
         item.menu = menu
         return (item, detail)
+    }
+
+    private func graphItem(_ kind: MenuGraph) -> NSMenuItem {
+        let showsLabels = kind == .network
+        let seriesCount = showsLabels ? 2 : 1
+        let graph = HistoryGraphView(frame: NSRect(
+            x: 0,
+            y: 0,
+            width: Self.graphWidth,
+            height: HistoryGraphView.height(seriesCount: seriesCount, showsLabels: showsLabels)
+        ))
+        graph.capacity = History.length
+        switch kind {
+        case .cpu:
+            cpuGraph = graph
+        case .network:
+            networkGraph = graph
+        }
+        let item = NSMenuItem()
+        item.view = graph
+        return item
+    }
+
+    private enum MenuGraph {
+        case cpu
+        case network
     }
 
     private func visibilityItem(title: String, shown: Bool, canHide: Bool, action: Selector) -> NSMenuItem {
@@ -239,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let rateTitleWidth = 5
     /// Extra points on top of the text width so the label is not flush with the item edges.
     private static let statusItemPadding: CGFloat = 12
+    private static let graphWidth: CGFloat = 260
 
     private static let byteScales: [(Double, String)] = [
         (1_000_000_000, "G"),
@@ -251,6 +320,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (1_000_000, "MB/s"),
         (1_000, "KB/s"),
     ]
+}
+
+/// Per-second samples kept for the menu graphs. Newest value is last.
+private struct History {
+    static let length = 30
+    private(set) var samples: [Double] = []
+
+    mutating func add(_ value: Double?) {
+        guard let value else { return }
+        samples.append(value)
+        if samples.count > Self.length {
+            samples.removeFirst(samples.count - Self.length)
+        }
+    }
 }
 
 /// Mean of the most recent samples. The window fills one sample at a time.

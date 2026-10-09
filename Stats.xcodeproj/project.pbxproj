@@ -10,12 +10,14 @@
 		E10000000000000000000021 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000011 /* AppDelegate.swift */; };
 		E10000000000000000000022 /* CPUSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000012 /* CPUSampler.swift */; };
 		E10000000000000000000023 /* NetworkSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000013 /* NetworkSampler.swift */; };
+		E10000000000000000000024 /* HistoryGraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000000000000000000016 /* HistoryGraphView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		E10000000000000000000011 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		E10000000000000000000012 /* CPUSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUSampler.swift; sourceTree = "<group>"; };
 		E10000000000000000000013 /* NetworkSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSampler.swift; sourceTree = "<group>"; };
+		E10000000000000000000016 /* HistoryGraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryGraphView.swift; sourceTree = "<group>"; };
 		E10000000000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		E10000000000000000000015 /* Stats.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stats.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +38,7 @@
 			children = (
 				E10000000000000000000011 /* AppDelegate.swift */,
 				E10000000000000000000012 /* CPUSampler.swift */,
+				E10000000000000000000016 /* HistoryGraphView.swift */,
 				E10000000000000000000013 /* NetworkSampler.swift */,
 				E10000000000000000000014 /* Info.plist */,
 			);
@@ -129,6 +132,7 @@
 				E10000000000000000000021 /* AppDelegate.swift in Sources */,
 				E10000000000000000000022 /* CPUSampler.swift in Sources */,
 				E10000000000000000000023 /* NetworkSampler.swift in Sources */,
+				E10000000000000000000024 /* HistoryGraphView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
