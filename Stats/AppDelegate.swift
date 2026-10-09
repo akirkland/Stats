@@ -7,10 +7,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var networkDetailItem: NSMenuItem?
     private let cpuSampler = CPUSampler()
     private let networkSampler = NetworkSampler()
+    private var cpuWindow = SampleWindow(capacity: 3)
+    private var downloadWindow = SampleWindow(capacity: 3)
+    private var uploadWindow = SampleWindow(capacity: 3)
+    private var displayedCPU: Double?
+    private var displayedDownload: Double?
+    private var displayedUpload: Double?
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyVisibility()
+        primeSamplers()
 
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -27,15 +34,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refresh() {
         let cpu = cpuSampler.sample()
         let network = networkSampler.sample()
-        cpuItem?.button?.title = Self.cpuTitle(cpu.percent)
+        displayedCPU = cpuWindow.add(cpu.percent)
+        displayedDownload = downloadWindow.add(network.downloadBytesPerSecond)
+        displayedUpload = uploadWindow.add(network.uploadBytesPerSecond)
+        paint()
+    }
+
+    /// First reading only establishes a baseline, so it stays out of the average.
+    private func primeSamplers() {
+        _ = cpuSampler.sample()
+        _ = networkSampler.sample()
+    }
+
+    private func paint() {
+        cpuItem?.button?.title = Self.cpuTitle(displayedCPU)
         networkItem?.button?.title = Self.networkTitle(
-            download: network.downloadBytesPerSecond,
-            upload: network.uploadBytesPerSecond
+            download: displayedDownload,
+            upload: displayedUpload
         )
-        cpuDetailItem?.title = Self.cpuDetail(cpu.percent)
+        cpuDetailItem?.title = Self.cpuDetail(displayedCPU)
         networkDetailItem?.title = Self.networkDetail(
-            download: network.downloadBytesPerSecond,
-            upload: network.uploadBytesPerSecond
+            download: displayedDownload,
+            upload: displayedUpload
         )
     }
 
@@ -90,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cpuItem = cpu.item
             cpuDetailItem = cpu.detail
         }
-        refresh()
+        paint()
     }
 
     private func removeItem(_ item: inout NSStatusItem?, detail: inout NSMenuItem?) {
@@ -231,6 +251,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         (1_000_000, "MB/s"),
         (1_000, "KB/s"),
     ]
+}
+
+/// Mean of the most recent samples. The window fills one sample at a time.
+private struct SampleWindow {
+    private var values: [Double] = []
+    let capacity: Int
+
+    mutating func add(_ value: Double?) -> Double? {
+        guard let value else { return average }
+        values.append(value)
+        if values.count > capacity {
+            values.removeFirst(values.count - capacity)
+        }
+        return average
+    }
+
+    private var average: Double? {
+        guard !values.isEmpty else { return nil }
+        return values.reduce(0, +) / Double(values.count)
+    }
 }
 
 @main
