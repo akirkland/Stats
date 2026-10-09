@@ -10,13 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Network is created first so it sits to the right of the CPU item.
-        let network = makeStatusItem(detailTitle: "Download —, upload —")
-        let cpu = makeStatusItem(detailTitle: "CPU —")
-        cpuItem = cpu.item
-        cpuDetailItem = cpu.detail
-        networkItem = network.item
-        networkDetailItem = network.detail
+        applyVisibility()
 
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -45,17 +39,90 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    @objc private func toggleCPU(_ sender: Any?) {
+        setVisibility(cpu: !showsCPU, network: showsNetwork)
+    }
+
+    @objc private func toggleNetwork(_ sender: Any?) {
+        setVisibility(cpu: showsCPU, network: !showsNetwork)
+    }
+
     @objc private func quit(_ sender: Any?) {
         NSApp.terminate(nil)
     }
 
-    private func makeStatusItem(detailTitle: String) -> (item: NSStatusItem, detail: NSMenuItem) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "—"
-        item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+    @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(toggleCPU(_:)):
+            return !showsCPU || showsNetwork
+        case #selector(toggleNetwork(_:)):
+            return !showsNetwork || showsCPU
+        default:
+            return true
+        }
+    }
+
+    private func setVisibility(cpu visibleCPU: Bool, network visibleNetwork: Bool) {
+        var visibleCPU = visibleCPU
+        if !visibleCPU && !visibleNetwork {
+            visibleCPU = true
+        }
+        showsCPU = visibleCPU
+        showsNetwork = visibleNetwork
+        applyVisibility()
+    }
+
+    /// Network is created first so it sits to the right of the CPU item.
+    private func applyVisibility() {
+        removeItem(&cpuItem, detail: &cpuDetailItem)
+        removeItem(&networkItem, detail: &networkDetailItem)
+
+        if showsNetwork {
+            let network = makeStatusItem(
+                title: Self.networkTitle(download: nil, upload: nil),
+                detailTitle: "Download —, upload —"
+            )
+            networkItem = network.item
+            networkDetailItem = network.detail
+        }
+        if showsCPU {
+            let cpu = makeStatusItem(title: Self.cpuTitle(nil), detailTitle: "CPU —")
+            cpuItem = cpu.item
+            cpuDetailItem = cpu.detail
+        }
+        refresh()
+    }
+
+    private func removeItem(_ item: inout NSStatusItem?, detail: inout NSMenuItem?) {
+        if let item {
+            NSStatusBar.system.removeStatusItem(item)
+        }
+        item = nil
+        detail = nil
+    }
+
+    private func makeStatusItem(title: String, detailTitle: String) -> (item: NSStatusItem, detail: NSMenuItem) {
+        let font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        let textWidth = (title as NSString).size(withAttributes: [.font: font]).width
+        let item = NSStatusBar.system.statusItem(withLength: ceil(textWidth) + Self.statusItemPadding)
+        item.button?.title = title
+        item.button?.font = font
 
         let detail = NSMenuItem(title: detailTitle, action: nil, keyEquivalent: "")
         detail.isEnabled = false
+
+        let showCPU = visibilityItem(
+            title: "Show CPU",
+            shown: showsCPU,
+            canHide: showsNetwork,
+            action: #selector(toggleCPU(_:))
+        )
+        let showNetwork = visibilityItem(
+            title: "Show Network",
+            shown: showsNetwork,
+            canHide: showsCPU,
+            action: #selector(toggleNetwork(_:))
+        )
 
         let quit = NSMenuItem(title: "Quit", action: #selector(quit(_:)), keyEquivalent: "q")
         quit.target = self
@@ -63,14 +130,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(detail)
         menu.addItem(.separator())
+        menu.addItem(showCPU)
+        menu.addItem(showNetwork)
+        menu.addItem(.separator())
         menu.addItem(quit)
         item.menu = menu
         return (item, detail)
     }
 
+    private func visibilityItem(title: String, shown: Bool, canHide: Bool, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.state = shown ? .on : .off
+        item.isEnabled = !shown || canHide
+        return item
+    }
+
+    private var showsCPU: Bool {
+        get { UserDefaults.standard.object(forKey: Self.showCPUKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.showCPUKey) }
+    }
+
+    private var showsNetwork: Bool {
+        get { UserDefaults.standard.object(forKey: Self.showNetworkKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: Self.showNetworkKey) }
+    }
+
+    private static let showCPUKey = "showCPU"
+    private static let showNetworkKey = "showNetwork"
+
     private static func cpuTitle(_ percent: Double?) -> String {
-        guard let percent else { return "—" }
-        return "\(clampedPercent(percent))%"
+        guard let percent else { return padded("—", width: cpuTitleWidth) }
+        return padded(String(format: "%d%%", clampedPercent(percent)), width: cpuTitleWidth)
     }
 
     private static func cpuDetail(_ percent: Double?) -> String {
@@ -79,8 +170,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func networkTitle(download: Double?, upload: Double?) -> String {
-        guard let download, let upload else { return "—" }
-        return "↓\(compact(download)) ↑\(compact(upload))"
+        let down = download.map(compact) ?? "—"
+        let up = upload.map(compact) ?? "—"
+        return "↓\(padded(down, width: rateTitleWidth)) ↑\(padded(up, width: rateTitleWidth))"
+    }
+
+    /// Leading spaces keep every title the same width, so the status item does not move.
+    private static func padded(_ text: String, width: Int) -> String {
+        guard text.count < width else { return text }
+        return String(repeating: " ", count: width - text.count) + text
     }
 
     private static func networkDetail(download: Double?, upload: Double?) -> String {
@@ -114,6 +212,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         return String(format: "%.1f", value)
     }
+
+    /// "100%" is the widest CPU title.
+    private static let cpuTitleWidth = 4
+    /// "1000G" is the widest compact rate.
+    private static let rateTitleWidth = 5
+    /// Extra points on top of the text width so the label is not flush with the item edges.
+    private static let statusItemPadding: CGFloat = 12
 
     private static let byteScales: [(Double, String)] = [
         (1_000_000_000, "G"),
