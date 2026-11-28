@@ -5,14 +5,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var networkItem: NSStatusItem?
     private var cpuDetailItem: NSMenuItem?
     private var networkDetailItem: NSMenuItem?
+    private var cpuPeakItem: NSMenuItem?
+    private var networkPeakItem: NSMenuItem?
     private let cpuSampler = CPUSampler()
     private let networkSampler = NetworkSampler()
     private var cpuWindow = SampleWindow(capacity: 3)
     private var downloadWindow = SampleWindow(capacity: 3)
     private var uploadWindow = SampleWindow(capacity: 3)
-    private var cpuHistory = History()
-    private var downloadHistory = History()
-    private var uploadHistory = History()
+    private var cpuHistory = History(capacity: History.peakLength)
+    private var downloadHistory = History(capacity: History.peakLength)
+    private var uploadHistory = History(capacity: History.peakLength)
     private var cpuGraph: HistoryGraphView?
     private var networkGraph: HistoryGraphView?
     private var displayedCPU: Double?
@@ -65,16 +67,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             download: displayedDownload,
             upload: displayedUpload
         )
-        cpuGraph?.show([
-            GraphSeries(title: nil, values: cpuHistory.samples, color: .controlAccentColor, limit: 100),
-        ])
-        let networkPeak = max(
-            uploadHistory.samples.max() ?? 0,
-            downloadHistory.samples.max() ?? 0
+        cpuPeakItem?.title = Self.cpuPeak(cpuHistory.peak)
+        networkPeakItem?.title = Self.networkPeak(
+            download: downloadHistory.peak,
+            upload: uploadHistory.peak
         )
+        let recentCPU = cpuHistory.recent(History.graphLength)
+        let recentUpload = uploadHistory.recent(History.graphLength)
+        let recentDownload = downloadHistory.recent(History.graphLength)
+        cpuGraph?.show([
+            GraphSeries(title: nil, values: recentCPU, color: .controlAccentColor, limit: 100),
+        ])
+        let graphScale = max(recentUpload.max() ?? 0, recentDownload.max() ?? 0)
         networkGraph?.show([
-            GraphSeries(title: "Upload", values: uploadHistory.samples, color: .systemOrange, limit: networkPeak),
-            GraphSeries(title: "Download", values: downloadHistory.samples, color: .systemBlue, limit: networkPeak),
+            GraphSeries(title: "Upload", values: recentUpload, color: .systemOrange, limit: graphScale),
+            GraphSeries(title: "Download", values: recentDownload, color: .systemBlue, limit: graphScale),
         ])
     }
 
@@ -115,6 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applyVisibility() {
         cpuGraph = nil
         networkGraph = nil
+        cpuPeakItem = nil
+        networkPeakItem = nil
         removeItem(&cpuItem, detail: &cpuDetailItem)
         removeItem(&networkItem, detail: &networkDetailItem)
 
@@ -170,6 +179,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let detail = NSMenuItem(title: detailTitle, action: nil, keyEquivalent: "")
         detail.isEnabled = false
 
+        let peakTitle = kind == .cpu
+            ? Self.cpuPeak(nil)
+            : Self.networkPeak(download: nil, upload: nil)
+        let peak = NSMenuItem(title: peakTitle, action: nil, keyEquivalent: "")
+        peak.isEnabled = false
+        switch kind {
+        case .cpu:
+            cpuPeakItem = peak
+        case .network:
+            networkPeakItem = peak
+        }
+
         let showCPU = visibilityItem(
             title: "Show CPU",
             shown: showsCPU,
@@ -190,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.minimumWidth = Self.graphWidth
         menu.addItem(detail)
+        menu.addItem(peak)
         menu.addItem(graphItem(kind))
         menu.addItem(.separator())
         menu.addItem(showCPU)
@@ -209,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             width: Self.graphWidth,
             height: HistoryGraphView.height(seriesCount: seriesCount, showsLabels: showsLabels)
         ))
-        graph.capacity = History.length
+        graph.capacity = History.graphLength
         switch kind {
         case .cpu:
             cpuGraph = graph
@@ -257,21 +279,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return "CPU \(clampedPercent(percent))%"
     }
 
+    private static func cpuPeak(_ percent: Double?) -> String {
+        guard let percent else { return "Peak —, last 5 minutes" }
+        return "Peak \(clampedPercent(percent))%, last 5 minutes"
+    }
+
     private static func networkTitle(download: Double?, upload: Double?) -> String {
         let down = download.map(compact) ?? "—"
         let up = upload.map(compact) ?? "—"
-        return "↓\(padded(down, width: rateTitleWidth)) ↑\(padded(up, width: rateTitleWidth))"
+        return "↓\(padded(down, width: rateTitleWidth, trailing: true)) ↑\(padded(up, width: rateTitleWidth, trailing: true))"
     }
 
-    /// Leading spaces keep every title the same width, so the status item does not move.
-    private static func padded(_ text: String, width: Int) -> String {
+    /// Padding keeps every title the same width, so the status item does not move.
+    /// Network rates pad on the right so each arrow stays next to its number.
+    private static func padded(_ text: String, width: Int, trailing: Bool = false) -> String {
         guard text.count < width else { return text }
-        return String(repeating: " ", count: width - text.count) + text
+        let spaces = String(repeating: " ", count: width - text.count)
+        return trailing ? text + spaces : spaces + text
     }
 
     private static func networkDetail(download: Double?, upload: Double?) -> String {
         guard let download, let upload else { return "Download —, upload —" }
         return "Download \(spelled(download)), upload \(spelled(upload))"
+    }
+
+    private static func networkPeak(download: Double?, upload: Double?) -> String {
+        let down = download.map(spelled) ?? "—"
+        let up = upload.map(spelled) ?? "—"
+        return "Peak download \(down), upload \(up)"
     }
 
     private static func clampedPercent(_ percent: Double) -> Int {
@@ -322,17 +357,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     ]
 }
 
-/// Per-second samples kept for the menu graphs. Newest value is last.
+/// Per-second samples. The graph uses the newest slice; the peak uses the whole window.
 private struct History {
-    static let length = 30
+    static let graphLength = 30
+    static let peakLength = 5 * 60
     private(set) var samples: [Double] = []
+    let capacity: Int
 
     mutating func add(_ value: Double?) {
         guard let value else { return }
         samples.append(value)
-        if samples.count > Self.length {
-            samples.removeFirst(samples.count - Self.length)
+        if samples.count > capacity {
+            samples.removeFirst(samples.count - capacity)
         }
+    }
+
+    var peak: Double? {
+        samples.max()
+    }
+
+    func recent(_ count: Int) -> [Double] {
+        Array(samples.suffix(count))
     }
 }
 
