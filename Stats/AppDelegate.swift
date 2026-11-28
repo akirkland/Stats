@@ -260,13 +260,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static func networkTitle(download: Double?, upload: Double?) -> String {
         let down = download.map(compact) ?? "—"
         let up = upload.map(compact) ?? "—"
-        return "↓\(padded(down, width: rateTitleWidth)) ↑\(padded(up, width: rateTitleWidth))"
+        return "↓\(padded(down, width: rateTitleWidth, trailing: true)) ↑\(padded(up, width: rateTitleWidth, trailing: true))"
     }
 
-    /// Leading spaces keep every title the same width, so the status item does not move.
-    private static func padded(_ text: String, width: Int) -> String {
+    /// Padding keeps every title the same width, so the status item does not move.
+    /// Network rates pad on the right so each arrow stays next to its number.
+    private static func padded(_ text: String, width: Int, trailing: Bool = false) -> String {
         guard text.count < width else { return text }
-        return String(repeating: " ", count: width - text.count) + text
+        let spaces = String(repeating: " ", count: width - text.count)
+        return trailing ? text + spaces : spaces + text
     }
 
     private static func networkDetail(download: Double?, upload: Double?) -> String {
