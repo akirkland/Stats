@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cpuItem: NSStatusItem?
@@ -25,6 +26,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var displayedUpload: Double?
     private var timer: Timer?
     private var addressTimer: Timer?
+    /// Lives for the process. Debug builds leave it unstarted so a DerivedData
+    /// copy never schedules a replacement of itself.
+    private let updaterController: SPUStandardUpdaterController = {
+        #if DEBUG
+        let startScheduledChecks = false
+        #else
+        let startScheduledChecks = true
+        #endif
+        return SPUStandardUpdaterController(
+            startingUpdater: startScheduledChecks,
+            updaterDelegate: nil,
+            userDriverDelegate: nil
+        )
+    }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyVisibility()
@@ -247,6 +262,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(toggleNetwork(_:))
         )
 
+        let checkForUpdates = NSMenuItem(
+            title: "Check for Updates…",
+            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+            keyEquivalent: ""
+        )
+        checkForUpdates.target = updaterController
+
         let quit = NSMenuItem(title: "Quit", action: #selector(quit(_:)), keyEquivalent: "q")
         quit.target = self
 
@@ -263,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(showCPU)
         menu.addItem(showNetwork)
         menu.addItem(.separator())
+        menu.addItem(checkForUpdates)
         menu.addItem(quit)
         item.menu = menu
         return (item, detail)

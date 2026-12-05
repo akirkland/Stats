@@ -24,3 +24,5 @@ xcuserdata/
 .env
 .env.*
 *.pem
+# Sparkle EdDSA private key. The public key is in Info.plist; the private key stays in the login Keychain.
+sparkle-private-key*
