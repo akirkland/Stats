@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var networkPeakItem: NSMenuItem?
     private let cpuSampler = CPUSampler()
     private let networkSampler = NetworkSampler()
+    private let publicAddresses = PublicAddressLookup()
+    private var publicAddressItem: NSMenuItem?
+    private var publicAddressView: PublicAddressView?
     private var cpuWindow = SampleWindow(capacity: 3)
     private var downloadWindow = SampleWindow(capacity: 3)
     private var uploadWindow = SampleWindow(capacity: 3)
@@ -21,10 +24,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var displayedDownload: Double?
     private var displayedUpload: Double?
     private var timer: Timer?
+    private var addressTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyVisibility()
         primeSamplers()
+        publicAddresses.onChange = { [weak self] in
+            self?.paintPublicAddress()
+        }
+        publicAddresses.refresh()
 
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -32,10 +40,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+
+        // The outside address changes with the route, not with each throughput sample.
+        let addressTimer = Timer(timeInterval: 5 * 60, repeats: true) { [weak self] _ in
+            self?.publicAddresses.refresh()
+        }
+        addressTimer.tolerance = 30
+        RunLoop.main.add(addressTimer, forMode: .common)
+        self.addressTimer = addressTimer
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        addressTimer?.invalidate()
     }
 
     private func refresh() {
@@ -97,12 +114,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
+    @objc private func copyPublicAddress(_ sender: NSMenuItem) {
+        guard let view = sender.view as? PublicAddressView,
+              let event = NSApp.currentEvent,
+              let address = view.address(for: event) else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(address, forType: .string)
+    }
+
     @objc func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(toggleCPU(_:)):
             return !showsCPU || showsNetwork
         case #selector(toggleNetwork(_:)):
             return !showsNetwork || showsCPU
+        case #selector(copyPublicAddress(_:)):
+            return !publicAddresses.addresses.isEmpty
         default:
             return true
         }
@@ -124,6 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         networkGraph = nil
         cpuPeakItem = nil
         networkPeakItem = nil
+        publicAddressItem = nil
+        publicAddressView = nil
         removeItem(&cpuItem, detail: &cpuDetailItem)
         removeItem(&networkItem, detail: &networkDetailItem)
 
@@ -159,9 +189,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         let width = max(menu.size.width, Self.graphWidth)
         for item in menu.items {
-            guard let graph = item.view as? HistoryGraphView else { continue }
-            graph.frame.size.width = width
-            graph.needsDisplay = true
+            if let graph = item.view as? HistoryGraphView {
+                graph.frame.size.width = width
+                graph.needsDisplay = true
+            }
+            if let address = item.view as? PublicAddressView {
+                address.fit(width: width)
+            }
+        }
+        if menu.items.contains(where: { $0.view is PublicAddressView }) {
+            publicAddresses.refreshIfStale()
+        }
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        for entry in menu.items {
+            entry.view?.needsDisplay = true
         }
     }
 
@@ -212,6 +255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.minimumWidth = Self.graphWidth
         menu.addItem(detail)
         menu.addItem(peak)
+        if kind == .network {
+            menu.addItem(makePublicAddressItem())
+        }
         menu.addItem(graphItem(kind))
         menu.addItem(.separator())
         menu.addItem(showCPU)
@@ -220,6 +266,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(quit)
         item.menu = menu
         return (item, detail)
+    }
+
+    private func makePublicAddressItem() -> NSMenuItem {
+        let view = PublicAddressView(frame: .zero)
+        view.show(publicAddresses.addresses, width: Self.graphWidth)
+        let item = NSMenuItem()
+        item.view = view
+        item.target = self
+        item.action = #selector(copyPublicAddress(_:))
+        item.isEnabled = !publicAddresses.addresses.isEmpty
+        publicAddressItem = item
+        publicAddressView = view
+        return item
+    }
+
+    private func paintPublicAddress() {
+        guard let item = publicAddressItem, let view = publicAddressView else { return }
+        let width = max(view.frame.width, Self.graphWidth)
+        let height = view.frame.height
+        view.show(publicAddresses.addresses, width: width)
+        item.isEnabled = !publicAddresses.addresses.isEmpty
+        if view.frame.height != height {
+            item.menu?.update()
+        }
     }
 
     private func graphItem(_ kind: MenuGraph) -> NSMenuItem {
