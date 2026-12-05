@@ -97,8 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
         let graphScale = max(recentUpload.max() ?? 0, recentDownload.max() ?? 0)
         networkGraph?.show([
-            GraphSeries(title: "Upload", values: recentUpload, color: .systemOrange, limit: graphScale),
-            GraphSeries(title: "Download", values: recentDownload, color: .systemBlue, limit: graphScale),
+            GraphSeries(title: "Upload", values: recentUpload, color: .systemOrange, limit: graphScale, smooth: true),
+            GraphSeries(title: "Download", values: recentDownload, color: .systemBlue, limit: graphScale, smooth: true),
         ])
     }
 
