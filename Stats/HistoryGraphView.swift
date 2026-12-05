@@ -6,6 +6,8 @@ struct GraphSeries {
     var color: NSColor
     /// Fixed top of the scale. `nil` scales to the largest sample in the window.
     var limit: Double?
+    /// Curve through the samples so a one-second spike is a hill instead of a point.
+    var smooth: Bool = false
 }
 
 /// Sparkline drawn inside a menu item. Newest sample sits on the right.
@@ -100,15 +102,8 @@ final class HistoryGraphView: NSView {
             return
         }
 
-        let line = NSBezierPath()
-        for offset in values.indices {
-            let next = point(at: offset)
-            if offset == values.startIndex {
-                line.move(to: next)
-            } else {
-                line.line(to: next)
-            }
-        }
+        let points = values.indices.map { point(at: $0) }
+        let line = entry.smooth ? smoothPath(through: points, in: rect) : straightPath(through: points)
 
         let fill = line.copy() as! NSBezierPath
         fill.line(to: NSPoint(x: point(at: values.count - 1).x, y: rect.minY))
@@ -122,5 +117,51 @@ final class HistoryGraphView: NSView {
         line.lineJoinStyle = .round
         line.lineCapStyle = .round
         line.stroke()
+    }
+
+    private func straightPath(through points: [NSPoint]) -> NSBezierPath {
+        let line = NSBezierPath()
+        for (offset, point) in points.enumerated() {
+            if offset == 0 {
+                line.move(to: point)
+            } else {
+                line.line(to: point)
+            }
+        }
+        return line
+    }
+
+    /// Catmull-Rom through every sample. The crest stays at the sample, and the sides curve into it.
+    private func smoothPath(through points: [NSPoint], in rect: NSRect) -> NSBezierPath {
+        let line = NSBezierPath()
+        guard let first = points.first else { return line }
+        line.move(to: first)
+        guard points.count >= 3 else {
+            if points.count == 2 {
+                line.line(to: points[1])
+            }
+            return line
+        }
+
+        for index in 0..<(points.count - 1) {
+            let p0 = points[max(index - 1, 0)]
+            let p1 = points[index]
+            let p2 = points[index + 1]
+            let p3 = points[min(index + 2, points.count - 1)]
+            let control1 = clamped(
+                NSPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                in: rect
+            )
+            let control2 = clamped(
+                NSPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6),
+                in: rect
+            )
+            line.curve(to: p2, controlPoint1: control1, controlPoint2: control2)
+        }
+        return line
+    }
+
+    private func clamped(_ point: NSPoint, in rect: NSRect) -> NSPoint {
+        NSPoint(x: point.x, y: min(max(point.y, rect.minY), rect.maxY))
     }
 }
