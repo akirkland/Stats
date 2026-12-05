@@ -23,3 +23,7 @@ The addresses in that screenshot are examples. A click on the address under the 
 macOS 14 or later, on Apple silicon.
 
 Open `Stats.xcodeproj` and run the Stats scheme.
+
+## License
+
+[MIT](LICENSE)
