@@ -19,7 +19,7 @@ final class SpacingSettingsController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Settings"
+        window.title = "Spacing"
         window.isReleasedWhenClosed = false
         self.init(window: window)
         window.contentView = makeContent()

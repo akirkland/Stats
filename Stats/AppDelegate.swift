@@ -2,10 +2,7 @@ import AppKit
 import Sparkle
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private var cpuItem: NSStatusItem?
-    private var networkItem: NSStatusItem?
-    /// Set only while Compact is on and both readings are visible.
-    private var combinedItem: NSStatusItem?
+    private var barItem: NSStatusItem?
     private var cpuDetailItem: NSMenuItem?
     private var networkDetailItem: NSMenuItem?
     private var cpuPeakItem: NSMenuItem?
@@ -95,13 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func paint() {
-        let spacing = MenuBarSpacing.load()
-        if combinedItem != nil {
-            show(combinedSegments(spacing: spacing), on: combinedItem)
-        } else {
-            show(cpuSegments(), on: cpuItem)
-            show(networkSegments(spacing: spacing), on: networkItem)
-        }
+        show(barSegments(spacing: MenuBarSpacing.load()), on: barItem)
         cpuDetailItem?.title = Self.cpuDetail(displayedCPU)
         networkDetailItem?.title = Self.networkDetail(
             download: displayedDownload,
@@ -131,11 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleNetwork(_ sender: Any?) {
         setVisibility(cpu: showsCPU, network: !showsNetwork)
-    }
-
-    @objc private func toggleCompact(_ sender: Any?) {
-        compact.toggle()
-        applyVisibility()
     }
 
     @objc private func quit(_ sender: Any?) {
@@ -178,52 +164,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyVisibility()
     }
 
-    /// Network is created first so it sits to the right of the CPU item.
-    /// Compact puts both readings in one item, so that order only matters when they are separate.
+    /// One status item holds whichever readings are visible.
     private func applyVisibility() {
         cpuGraph = nil
         networkGraph = nil
         cpuPeakItem = nil
         networkPeakItem = nil
+        cpuDetailItem = nil
+        networkDetailItem = nil
         publicAddressItem = nil
         publicAddressView = nil
-        removeItem(&combinedItem)
-        removeItem(&cpuItem, detail: &cpuDetailItem)
-        removeItem(&networkItem, detail: &networkDetailItem)
-
-        if compact && showsCPU && showsNetwork {
-            combinedItem = makeCombinedStatusItem()
-        } else {
-            if showsNetwork {
-                let network = makeStatusItem(
-                    detailTitle: "Download —, upload —",
-                    graph: .network
-                )
-                networkItem = network.item
-                networkDetailItem = network.detail
-            }
-            if showsCPU {
-                let cpu = makeStatusItem(
-                    detailTitle: "CPU —",
-                    graph: .cpu
-                )
-                cpuItem = cpu.item
-                cpuDetailItem = cpu.detail
-            }
+        if let barItem {
+            NSStatusBar.system.removeStatusItem(barItem)
         }
+        barItem = makeStatusItem()
         paint()
-    }
-
-    private func removeItem(_ item: inout NSStatusItem?) {
-        if let item {
-            NSStatusBar.system.removeStatusItem(item)
-        }
-        item = nil
-    }
-
-    private func removeItem(_ item: inout NSStatusItem?, detail: inout NSMenuItem?) {
-        removeItem(&item)
-        detail = nil
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -248,31 +203,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func makeStatusItem(
-        detailTitle: String,
-        graph kind: MenuGraph
-    ) -> (item: NSStatusItem, detail: NSMenuItem) {
+    private func makeStatusItem() -> NSStatusItem {
         let item = statusItem()
         let menu = makeMenu()
-        let detail = appendReading(kind, detailTitle: detailTitle, to: menu)
-        menu.addItem(.separator())
-        appendFooter(to: menu)
-        item.menu = menu
-        return (item, detail)
-    }
-
-    /// CPU section, then network, in one status item.
-    private func makeCombinedStatusItem() -> NSStatusItem {
-        let item = statusItem()
-        let menu = makeMenu()
-        cpuDetailItem = appendReading(.cpu, detailTitle: "CPU —", to: menu)
-        menu.addItem(.separator())
-        networkDetailItem = appendReading(
-            .network,
-            detailTitle: "Download —, upload —",
-            to: menu
-        )
-        menu.addItem(.separator())
+        if showsCPU {
+            cpuDetailItem = appendReading(.cpu, detailTitle: "CPU —", to: menu)
+            menu.addItem(.separator())
+        }
+        if showsNetwork {
+            networkDetailItem = appendReading(
+                .network,
+                detailTitle: "Download —, upload —",
+                to: menu
+            )
+            menu.addItem(.separator())
+        }
         appendFooter(to: menu)
         item.menu = menu
         return item
@@ -291,28 +236,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.length = ceil(title.size().width) + CGFloat(MenuBarSpacing.load().edgePadding) * 2
     }
 
-    private func cpuSegments() -> [(text: String, gapAfter: CGFloat)] {
-        [(Self.cpuTitle(displayedCPU), 0)]
-    }
-
-    private func networkSegments(spacing: MenuBarSpacing) -> [(text: String, gapAfter: CGFloat)] {
-        [
-            (Self.downloadTitle(displayedDownload), CGFloat(spacing.rates)),
-            (Self.uploadTitle(displayedUpload), 0),
-        ]
-    }
-
-    private func combinedSegments(spacing: MenuBarSpacing) -> [(text: String, gapAfter: CGFloat)] {
-        [
-            (Self.cpuTitle(displayedCPU), CGFloat(spacing.cpuNetwork)),
-            (Self.downloadTitle(displayedDownload), CGFloat(spacing.rates)),
-            (Self.uploadTitle(displayedUpload), 0),
-        ]
+    private func barSegments(spacing: MenuBarSpacing) -> [(text: String, gapAfter: CGFloat)] {
+        var segments: [(text: String, gapAfter: CGFloat)] = []
+        if showsCPU {
+            let gap = showsNetwork ? CGFloat(spacing.cpuNetwork) : 0
+            segments.append((Self.cpuTitle(displayedCPU), gap))
+        }
+        if showsNetwork {
+            segments.append((Self.downloadTitle(displayedDownload), CGFloat(spacing.rates)))
+            segments.append((Self.uploadTitle(displayedUpload), 0))
+        }
+        return segments
     }
 
     private static let barFont = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
 
-    /// Kerning after each reading is the gap the settings window adjusts.
+    /// Kerning after each reading is the gap the spacing window adjusts.
     private static func barTitle(_ segments: [(text: String, gapAfter: CGFloat)]) -> NSAttributedString {
         let title = NSMutableAttributedString()
         for segment in segments {
@@ -370,8 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             canHide: showsCPU,
             action: #selector(toggleNetwork(_:))
         ))
-        menu.addItem(compactItem())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        let settings = NSMenuItem(title: "Spacing…", action: #selector(showSettings(_:)), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
@@ -387,13 +325,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let quit = NSMenuItem(title: "Quit", action: #selector(quit(_:)), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
-    }
-
-    private func compactItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Compact", action: #selector(toggleCompact(_:)), keyEquivalent: "")
-        item.target = self
-        item.state = compact ? .on : .off
-        return item
     }
 
     private func makePublicAddressItem() -> NSMenuItem {
@@ -464,14 +395,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set { UserDefaults.standard.set(newValue, forKey: Self.showNetworkKey) }
     }
 
-    private var compact: Bool {
-        get { UserDefaults.standard.object(forKey: Self.compactKey) as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: Self.compactKey) }
-    }
-
     private static let showCPUKey = "showCPU"
     private static let showNetworkKey = "showNetwork"
-    private static let compactKey = "compact"
 
     /// Padded on the left to the width of `100%`, so the percent stays beside the network reading.
     private static func cpuTitle(_ percent: Double?) -> String {
