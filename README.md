@@ -2,7 +2,7 @@
 
 Stats is a macOS menu bar app. It shows CPU use and network throughput, and keeps the last few minutes so a spike is still visible after it passes.
 
-The menu bar shows a 3-second average. Each menu keeps a 30-second graph and a peak from the last 5 minutes. One of the two items can be hidden, and the other stays.
+The menu bar shows a 3-second average. Each menu keeps a 30-second graph and a peak from the last 5 minutes. One of the two items can be hidden, and the other stays. Compact puts both readings in one menu bar item.
 
 ## CPU
 
