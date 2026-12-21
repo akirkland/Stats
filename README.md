@@ -2,7 +2,7 @@
 
 Stats is a macOS menu bar app. It shows CPU use and network throughput, and keeps the last few minutes so a spike is still visible after it passes.
 
-The menu bar shows a 3-second average. Each menu keeps a 30-second graph and a peak from the last 5 minutes. One of the two items can be hidden, and the other stays.
+The menu bar shows a 3-second average. The menu keeps a 30-second graph and a peak from the last 5 minutes. CPU and network share one menu bar item. Either reading can be hidden, and the other stays.
 
 ## CPU
 
@@ -16,7 +16,7 @@ The addresses in that screenshot are examples. A click on the address under the 
 
 ## Updates
 
-**Check for Updates…** is in both menus. Stats uses [Sparkle](https://sparkle-project.org) to download a newer build, ask before installing, and relaunch.
+**Check for Updates…** is in the menu. Stats uses [Sparkle](https://sparkle-project.org) to download a newer build, ask before installing, and relaunch.
 
 ## Requirements
 
